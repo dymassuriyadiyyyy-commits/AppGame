@@ -27,29 +27,40 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Prepare web files & Capacitor config
+      - name: Prepare web files
         run: |
           mkdir -p dist
 
           if [ -f "index.html" ]; then
             cp index.html dist/index.html
-          elif [ ! -f "dist/index.html" ]; then
-            cat << 'EOF' > dist/index.html
-<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Apex Neon Dodge</title>
-</head>
-<body style="background:#070b14;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0;">
-  <div>Apex Neon Dodge Ready</div>
-</body>
-</html>
-EOF
+          elif [ -f "dist/Index.html" ] && [ ! -f "dist/index.html" ]; then
+            cp dist/Index.html dist/index.html
           fi
 
-          if [ -f "icon.png" ]; then
-            cp icon.png dist/icon.png
-          elif [ -f "661912.
-          
+          test -f dist/index.html || {
+            echo "Web entry point not found (expected index.html or dist/Index.html)." >&2
+            exit 1
+          }
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Add Android platform and sync
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
