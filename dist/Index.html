@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Apex Neon Dodge</title>
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: rgba(16, 24, 42, 0.84);
+      --line: rgba(255, 255, 255, 0.14);
+      --text: #f3f7ff;
+      --muted: #9fb0cc;
+      --accent: #5ce1e6;
+      --danger: #ff5c77;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: radial-gradient(circle at 50% 0%, #14223d, var(--bg) 70%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .wrap {
+      width: min(94vw, 440px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      font-size: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+    }
+    .app-icon {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 2px;
+    }
+    .overlay-icon {
+      width: 64px;
+      height: 64px;
+      object-fit: contain;
+      border-radius: 16px;
+      background: #ffffff;
+      padding: 6px;
+    }
+    .stats {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .hud b { color: var(--accent); font-size: 16px; }
+    .stage-box {
+      position: relative;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #050811;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 3 / 4;
+      touch-action: none;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: rgba(5, 8, 17, 0.78);
+      backdrop-filter: blur(6px);
+      gap: 12px;
+    }
+    .overlay[hidden] { display: none; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 300px; }
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 24px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #051018;
+      background: linear-gradient(135deg, var(--accent), #7c9eff);
+      cursor: pointer;
+    }
+    button:active { transform: scale(0.96); }
+    .hint { font-size: 12px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hud">
+      <div class="brand">
+        <img src="./icon.png" alt="Icon Aplikasi" class="app-icon" />
+        <span>NEON DODGE</span>
+      </div>
+      <div class="stats">
+        <div>SKOR: <b id="score">0</b></div>
+        <div>REKOR: <b id="best">0</b></div>
+        <div>LVL: <b id="level">1</b></div>
+      </div>
+    </div>
+
+    <div class="stage-box">
+      <canvas id="game" width="420" height="560"></canvas>
+      <div class="overlay" id="overlay">
+        <img src="./icon.png" alt="Logo Game" class="overlay-icon" />
+        <h1 id="ovTitle">Apex Neon Dodge</h1>
+        <p id="ovDesc">Hindari blok merah dan ambil orb cyan untuk bonus poin. Geser jari atau pakai tombol panah.</p>
+        <button id="startBtn">Main Sekarang</button>
+      </div>
+    </div>
+
+    <div class="hint">Kontrol: ← / → atau A / D • Sentuh & geser di layar HP</div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const scoreEl = document.getElementById('score');
+      const bestEl = document.getElementById('best');
+      const levelEl = document.getElementById('level');
+      const overlay = document.getElementById('overlay');
+      const ovTitle = document.getElementById('ovTitle');
+      const ovDesc = document.getElementById('ovDesc');
+      const startBtn = document.getElementById('startBtn');
+
+      const BEST_KEY = 'apex_neon_dodge_best_v1';
+      let best = Number(localStorage.getItem(BEST_KEY) || 0);
+      bestEl.textContent = best;
+
+      let state = 'menu';
+      let score = 0;
+      let level = 1;
+      let keys = {};
+      let pointerX = null;
+      let hazards = [];
+      let orbs = [];
+      let spawnTimer = 0;
+      let orbTimer = 0;
+      let lastTime = 0;
+      let lastDt = 0.016;
+      let moveTilt = 0;
+
+      const player = {
+        x: canvas.width / 2,
+        y: canvas.height - 64,
+        r: 18,
+        speed: 350
+      };
+
+      function resetGame() {
+        score = 0;
+        level = 1;
+        hazards = [];
+        orbs = [];
+        spawnTimer = 0;
+        orbTimer = 0.6;
+        player.x = canvas.width / 2;
+        pointerX = null;
+        moveTilt = 0;
+        scoreEl.textContent = '0';
+        levelEl.textContent = '1';
+      }
+
+      function startGame() {
+        resetGame();
+        state = 'playing';
+        overlay.hidden = true;
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+      }
+
+      function gameOver() {
+        state = 'gameover';
+        if (score > best) {
+          best = score;
+          localStorage.setItem(BEST_KEY, String(best));
+          bestEl.textContent = best;
+        }
+        ovTitle.textContent = 'Game Over';
+        ovDesc.textContent = `Skor akhir kamu ${score} (Level ${level}). Mau coba lagi?`;
+        startBtn.textContent = 'Main Lagi';
+        overlay.hidden = false;
+      }
+
+      function spawnHazard() {
+        const w = 36 + Math.random() * 54;
+        const h = 18 + Math.random() * 12;
+        const x = Math.random() * (canvas.width - w);
+        const baseSpeed = 175 + level * 28 + Math.random() * 85;
+        hazards.push({ x, y: -h, w, h, vy: baseSpeed });
+      }
+
+      function spawnOrb() {
+        orbs.push({
+          x: 24 + Math.random() * (canvas.width - 48),
+          y: -16,
+          r: 10,
+          vy: 155 + level * 15
+        });
+      }
+
+      function circleRectHit(cx, cy, cr, rx, ry, rw, rh) {
+        const closestX = Math.max(rx, Math.min(cx, rx + rw));
+        const closestY = Math.max(ry, Math.min(cy, ry + rh));
+        const dx = cx - closestX;
+        const dy = cy - closestY;
+        return (dx * dx + dy * dy) < (cr * cr);
+      }
+
+      function update(dt) {
+        lastDt = dt;
+
+        let dir = 0;
+        if (keys['ArrowLeft'] || keys['KeyA']) dir -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) dir += 1;
+
+        if (dir !== 0) {
+          player.x += dir * player.speed * dt;
+        } else if (pointerX !== null) {
+          const diff = pointerX - player.x;
+          player.x += diff * Math.min(1, dt * 16);
+        }
+
+        player.x = Math.max(player.r + 10, Math.min(canvas.width - player.r - 10, player.x));
+
+        score += Math.round(dt * 15 * level);
+        const nextLevel = Math.floor(score / 250) + 1;
+        if (nextLevel !== level) {
+          level = nextLevel;
+          levelEl.textContent = level;
+        }
+        scoreEl.textContent = score;
+
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnHazard();
+          spawnTimer = Math.max(0.24, 0.78 - level * 0.055);
+        }
+
+        orbTimer -= dt;
+        if (orbTimer <= 0) {
+          spawnOrb();
+          orbTimer = 1.6 + Math.random() * 1.2;
+        }
+
+        for (let i = hazards.length - 1; i >= 0; i--) {
+          const hz = hazards[i];
+          hz.y += hz.vy * dt;
+          if (circleRectHit(player.x, player.y, player.r - 3, hz.x, hz.y, hz.w, hz.h)) {
+            gameOver();
+            return;
+          }
+          if (hz.y > canvas.height + 40) hazards.splice(i, 1);
+        }
+
+        for (let i = orbs.length - 1; i >= 0; i--) {
+          const ob = orbs[i];
+          ob.y += ob.vy * dt;
+          const dx = player.x - ob.x;
+          const dy = player.y - ob.y;
+          if (dx * dx + dy * dy <= (player.r + ob.r + 3) ** 2) {
+            score += 50;
+            scoreEl.textContent = score;
+            orbs.splice(i, 1);
+            continue;
+          }
+          if (ob.y > canvas.height + 30) orbs.splice(i, 1);
+        }
+      }
+
+      function drawPlayer(dt) {
+        let targetDir = 0;
+        if (keys['ArrowLeft'] || keys['KeyA']) targetDir -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) targetDir += 1;
+        if (targetDir === 0 && pointerX !== null) {
+          const diff = pointerX - player.x;
+          if (Math.abs(diff) > 4) targetDir = Math.max(-1, Math.min(1, diff / 40));
+        }
+
+        moveTilt += (targetDir - moveTilt) * Math.min(1, dt * 14);
+
+        const pulse = 0.85 + Math.sin(performance.now() * 0.012) * 0.15;
+        const flameLen = (14 + Math.abs(moveTilt) * 10) * pulse;
+
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        ctx.rotate(moveTilt * 0.18);
+
+        const flameGrad = ctx.createLinearGradient(0, 10, 0, 10 + flameLen);
+        flameGrad.addColorStop(0, '#ffffff');
+        flameGrad.addColorStop(0.4, '#5ce1e6');
+        flameGrad.addColorStop(1, 'rgba(92, 225, 230, 0)');
+
+        ctx.fillStyle = flameGrad;
+        ctx.beginPath();
+        ctx.moveTo(-7, 10);
+        ctx.lineTo(0, 10 + flameLen);
+        ctx.lineTo(7, 10);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#1b2b4b';
+        ctx.strokeStyle = '#5ce1e6';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -22);
+        ctx.lineTo(22, 12);
+        ctx.lineTo(10, 8);
+        ctx.lineTo(0, 14);
+        ctx.lineTo(-10, 8);
+        ctx.lineTo(-22, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const bodyGrad = ctx.createLinearGradient(0, -20, 0, 12);
+        bodyGrad.addColorStop(0, '#a8c0ff');
+        bodyGrad.addColorStop(1, '#4361ee');
+
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -19);
+        ctx.lineTo(11, 8);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-11, 8);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#5ce1e6';
+        ctx.beginPath();
+        ctx.arc(0, -2, 4.5 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < canvas.width; x += 28) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for (let y = 0; y < canvas.height; y += 28) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        for (const ob of orbs) {
+          ctx.fillStyle = '#5ce1e6';
+          ctx.beginPath();
+          ctx.arc(ob.x, ob.y, ob.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        for (const hz of hazards) {
+          ctx.fillStyle = '#ff5c77';
+          ctx.beginPath();
+          ctx.roundRect(hz.x, hz.y, hz.w, hz.h, 6);
+          ctx.fill();
+        }
+
+        drawPlayer(lastDt);
+      }
+
+      function loop(now) {
+        if (state !== 'playing') return;
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        update(dt);
+        draw();
+        if (state === 'playing') requestAnimationFrame(loop);
+      }
+
+      window.addEventListener('keydown', e => { keys[e.code] = true; });
+      window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+      function updatePointer(clientX) {
+        const rect = canvas.getBoundingClientRect();
+        pointerX = ((clientX - rect.left) / rect.width) * canvas.width;
+      }
+
+      canvas.addEventListener('pointerdown', e => {
+        canvas.setPointerCapture(e.pointerId);
+        updatePointer(e.clientX);
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (e.buttons || e.pointerType === 'touch') updatePointer(e.clientX);
+      });
+      canvas.addEventListener('pointerup', () => { pointerX = null; });
+      canvas.addEventListener('pointercancel', () => { pointerX = null; });
+
+      startBtn.addEventListener('click', startGame);
+      draw();
+    })();
+  </script>
+</body>
+  </html>
+  
