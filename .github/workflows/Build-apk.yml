@@ -1,0 +1,55 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare web files & Capacitor config
+        run: |
+          mkdir -p dist
+
+          if [ -f "index.html" ]; then
+            cp index.html dist/index.html
+          elif [ ! -f "dist/index.html" ]; then
+            cat << 'EOF' > dist/index.html
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Apex Neon Dodge</title>
+</head>
+<body style="background:#070b14;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0;">
+  <div>Apex Neon Dodge Ready</div>
+</body>
+</html>
+EOF
+          fi
+
+          if [ -f "icon.png" ]; then
+            cp icon.png dist/icon.png
+          elif [ -f "661912.
+          
